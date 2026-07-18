@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  ANALYST
+  INGESTOR
+  VIEWER
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum MetricViewVisibility {
+  PRIVATE
+  SHARED
+}
+
+enum EventSourceStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum AuditAction {
+  LOGIN_SUCCESS
+  LOGIN_FAILURE
+  LOGOUT
+  EVENT_INGESTED
+  JOB_ENQUEUED
+  JOB_STARTED
+  JOB_COMPLETED
+  JOB_FAILED
+  METRIC_VIEW_CREATED
+  USER_ROLE_UPDATED
+}
+
+model User {
+  id                String              @id @default(cuid())
+  name              String
+  email             String              @unique
+  role              UserRole
+  passwordHash      String
+  isActive          Boolean             @default(true)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  sessions          Session[]
+  ownedMetricViews  MetricView[]
+  auditLogs         AuditLog[]
+  createdJobs       AggregationJobRun[] @relation("JobCreatedBy")
+  updatedJobs       AggregationJobRun[] @relation("JobUpdatedBy")
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique
+  userId     String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model EventSource {
+  id           String            @id @default(cuid())
+  name         String            @unique
+  ingestionKey String            @unique
+  status       EventSourceStatus @default(ACTIVE)
+  createdAt    DateTime          @default(now())
+  events       AnalyticsEvent[]
+  rollups      DailyMetricRollup[]
+}
+
+model AnalyticsEvent {
+  id             String      @id @default(cuid())
+  sourceId       String
+  eventName      String
+  occurredAt     DateTime
+  pagePath       String
+  country        String
+  userExternalId String?
+  revenueAmount  Decimal?    @db.Decimal(12, 2)
+  metadata       Json
+  receivedAt     DateTime    @default(now())
+  source         EventSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@index([occurredAt, eventName])
+  @@index([sourceId, occurredAt])
+}
+
+model DailyMetricRollup {
+  id                String      @id @default(cuid())
+  bucketDate        DateTime
+  eventName         String
+  sourceId          String
+  country           String
+  totalEvents       Int
+  totalUniqueActors Int
+  totalRevenue      Decimal     @db.Decimal(12, 2)
+  lastAggregatedAt  DateTime
+  source            EventSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@unique([bucketDate, eventName, sourceId, country])
+  @@index([bucketDate, eventName])
+}
+
+model AggregationJobRun {
+  id           String    @id @default(cuid())
+  jobType      String
+  targetDate   DateTime
+  status       JobStatus
+  queuedAt     DateTime  @default(now())
+  startedAt    DateTime?
+  completedAt  DateTime?
+  errorMessage String?
+  createdById  String
+  updatedById  String?
+  updatedAt    DateTime  @updatedAt
+  createdBy    User      @relation("JobCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy    User?     @relation("JobUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([status, queuedAt])
+  @@index([targetDate, status])
+}
+
+model MetricView {
+  id          String               @id @default(cuid())
+  name        String
+  visibility  MetricViewVisibility
+  filters     Json
+  ownerUserId String
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  owner       User                 @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@index([ownerUserId, visibility])
+}
+
+model AuditLog {
+  id          String      @id @default(cuid())
+  actorUserId String?
+  action      AuditAction
+  entityType  String
+  entityId    String?
+  detail      Json
+  occurredAt  DateTime    @default(now())
+  actorUser   User?       @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([occurredAt])
+}

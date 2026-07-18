@@ -1,0 +1,57 @@
+# Load-Bearing Files
+
+## src/lib/http/route-guards.ts
+- What it does: Normalizes protected API flow with session lookup, permission checks, and consistent error responses.
+- What calls it: `src/app/api/users/route.ts`, `src/app/api/jobs/aggregation/route.ts`, `src/app/api/metric-views/route.ts`, `src/app/api/metrics/*/route.ts`, `src/app/api/events/recent/route.ts`.
+- What it calls: `src/lib/auth/session.ts`, `src/lib/auth/permissions.ts`, `src/lib/http/api-response.ts`.
+- What would break or become insecure if this file were wrong: Protected endpoints would drift into inconsistent or missing auth checks.
+- What a junior engineer would likely miswrite here: Handling `403` in the UI only and letting the route keep executing server-side logic.
+
+## src/lib/auth/session.ts
+- What it does: Turns session cookies into authenticated `AppSession` objects and gates dashboard pages.
+- What calls it: `src/lib/http/route-guards.ts`, `src/app/dashboard/layout.tsx`, `src/app/page.tsx`, auth routes.
+- What it calls: `src/repositories/session-repository.ts`, `next/headers`, `next/navigation`.
+- What would break or become insecure if this file were wrong: Expired or forged cookies could become valid sessions.
+- What a junior engineer would likely miswrite here: Storing or comparing raw session tokens in the database.
+
+## src/services/aggregation-job-service.ts
+- What it does: Owns queueing, claiming, processing, success/failure transitions, and audit logging for rollups.
+- What calls it: `src/app/api/jobs/aggregation/route.ts`, `src/app/api/internal/jobs/process-next/route.ts`, `scripts/process-queued-jobs.ts`.
+- What it calls: `src/services/aggregation-job-state.ts`, `src/repositories/aggregation-job-repository.ts`, `src/repositories/analytics-event-repository.ts`, `src/repositories/daily-metric-rollup-repository.ts`, `src/repositories/audit-log-repository.ts`.
+- What would break or become insecure if this file were wrong: Jobs could double-run, skip transitions, or write inconsistent rollups.
+- What a junior engineer would likely miswrite here: Updating job state optimistically without a claim step tied to the current database status.
+
+## src/repositories/analytics-event-repository.ts
+- What it does: Writes raw events and runs the summary query used by the job processor.
+- What calls it: `src/services/event-ingestion-service.ts`, `src/services/aggregation-job-service.ts`, `src/services/event-query-service.ts`.
+- What it calls: Prisma client and `Prisma.sql`.
+- What would break or become insecure if this file were wrong: Ingestion would persist malformed data or rollups would compute incorrect daily totals.
+- What a junior engineer would likely miswrite here: Fetching more columns than needed or writing a summary query with the wrong time window.
+
+## src/repositories/metric-view-repository.ts
+- What it does: Stores saved metric views and scopes them by owner/shared visibility.
+- What calls it: `src/services/metric-view-service.ts`.
+- What it calls: Prisma metric view queries.
+- What would break or become insecure if this file were wrong: Private saved views would leak between users.
+- What a junior engineer would likely miswrite here: Forgetting the `ownerUserId` predicate for non-admin sessions.
+
+## src/services/auth-service.ts
+- What it does: Handles login and logout plus related audit logging.
+- What calls it: `src/app/api/auth/login/route.ts`, `src/app/api/auth/logout/route.ts`.
+- What it calls: `src/lib/auth/password.ts`, `src/lib/auth/session.ts`, `src/repositories/user-repository.ts`, `src/repositories/session-repository.ts`, `src/repositories/audit-log-repository.ts`.
+- What would break or become insecure if this file were wrong: Account enumeration, invalid session creation, or missing auth audit trails.
+- What a junior engineer would likely miswrite here: Returning different failure messages for unknown email versus bad password.
+
+## src/services/user-service.ts
+- What it does: Owns role changes and last-admin protection.
+- What calls it: `src/app/api/users/route.ts`.
+- What it calls: `src/repositories/user-repository.ts`, `src/repositories/audit-log-repository.ts`.
+- What would break or become insecure if this file were wrong: Operators could remove the final admin or change roles without auditability.
+- What a junior engineer would likely miswrite here: Treating role updates as a single repository write instead of an invariant-enforced workflow.
+
+## prisma/schema.prisma
+- What it does: Defines the relational contract the rest of the application assumes.
+- What calls it: Prisma Client generation, all repositories, `prisma/seed.ts`.
+- What it calls: PostgreSQL through Prisma's datasource.
+- What would break or become insecure if this file were wrong: Repository assumptions about relations, uniqueness, and enum values would stop matching the database.
+- What a junior engineer would likely miswrite here: Omitting the unique/index constraints that make auth and reporting queries safe and fast.
