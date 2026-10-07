@@ -31,6 +31,8 @@
   Options: compute rollups inline in the request (simple demo, weak operations story), fire-and-forget background work with no durable row (hard to inspect), or durable job rows plus a processor.
   Choice: durable job rows plus a processor via `src/services/aggregation-job-service.ts` and `scripts/process-queued-jobs.ts`.
   Why this won: it makes workflow state, retries, and operator visibility explicit in code.
+  **Correction:** there is no retry mechanism in code. `FAILED` and `SUCCEEDED` are terminal (`src/services/aggregation-job-state.ts:16-17`). The only "retry" is enqueuing a new job for the same date, which the duplicate check allows because it only blocks `QUEUED` and `RUNNING` (`src/services/aggregation-job-service.ts:33-37`). A job stuck in `RUNNING` cannot be retried at all.
+  **Correction (precision):** the HTTP "processor" runs the whole aggregation inside the request (`src/app/api/internal/jobs/process-next/route.ts:8-10`), so in practice this is "durable job rows plus a synchronous, manually triggered processor". The script is the same code without auth (`scripts/process-queued-jobs.ts:5-7`); nothing schedules it.
   Junior/mid/senior lens: a junior often values speed of implementation, a mid-level engineer notices failure recovery, and a senior insists that operations need durable state.
 
 ## Stage 5 — Keep single-tenancy explicit
